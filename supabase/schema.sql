@@ -680,3 +680,8 @@ revoke execute on all functions in schema public from public, anon;
 grant  execute on all functions in schema public to authenticated;
 revoke insert, update, delete on all tables in schema public from anon, authenticated;
 revoke select on all tables in schema public from anon;
+-- Newer Supabase projects no longer grant table access to API roles by default,
+-- so reads must be granted explicitly ("permission denied for table ..." otherwise).
+-- Row-level security above still decides which rows each person can see.
+grant usage  on schema public to authenticated;
+grant select on all tables in schema public to authenticated;
