@@ -1,6 +1,16 @@
 # Free Supabase projects pause after about a week without activity.
-# This sends a tiny request every 3 days to help keep the database awake.
+# This sends two tiny requests every 3 days to help keep the project awake.
 # If the project still pauses, restore it from the Supabase dashboard.
+#
+# Nothing in the database is readable without signing in (see the grants at
+# the end of supabase/schema.sql), so the job uses two checks that work with
+# the public anon key:
+#   1. /auth/v1/health — the sign-in service. Should answer 200.
+#   2. /rest/v1/settings — reaches the database itself. Anonymous visitors
+#      aren't allowed to read it, so 401 is the expected, healthy answer:
+#      it means Postgres was woken up and checked the permissions.
+# The job fails (and GitHub emails you) if either check gets no answer or an
+# unexpected one, which usually means the project is paused.
 name: Keep Supabase awake
 
 on:
@@ -21,6 +31,20 @@ jobs:
             echo "js/config.js isn't filled in yet — nothing to ping."
             exit 0
           fi
-          code=$(curl -s -o /dev/null -w "%{http_code}" "$URL/rest/v1/settings?select=id" \
-                   -H "apikey: $KEY" -H "Authorization: Bearer $KEY")
-          echo "Supabase answered with HTTP $code"
+          ping() {
+            curl -s -o /dev/null -w "%{http_code}" --retry 3 --retry-delay 10 --max-time 30 \
+              "$URL$1" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" || echo "000"
+          }
+          auth=$(ping "/auth/v1/health")
+          db=$(ping "/rest/v1/settings?select=id")
+          echo "Sign-in service answered with HTTP $auth (expected 200)"
+          echo "Database answered with HTTP $db (expected 401 or 200)"
+          if [ "$auth" != "200" ]; then
+            echo "::error::Supabase sign-in service didn't answer normally. The project may be paused: restore it from the Supabase dashboard."
+            exit 1
+          fi
+          case "$db" in
+            200|401) echo "Supabase is awake." ;;
+            *) echo "::error::Supabase database didn't answer normally (HTTP $db). The project may be paused: restore it from the Supabase dashboard."
+               exit 1 ;;
+          esac
