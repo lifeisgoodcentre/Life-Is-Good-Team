@@ -574,6 +574,7 @@ async function viewModule(id) {
             ${questions.map((q, i) => `
               <fieldset class="q" data-id="${esc(q.id)}">
                 <legend>${i + 1}. ${esc(q.prompt)}</legend>
+                ${/^assets\/[\w./-]+$/.test(q.image || "") ? `<figure class="q-img"><img src="${esc(q.image)}" alt="${esc(q.image_alt || "")}"></figure>` : ""}
                 ${q.options.map((o, j) => `<label class="opt"><input type="radio" name="q${i}" value="${j}"><span>${esc(o)}</span></label>`).join("")}
               </fieldset>`).join("")}
             <ul class="gate"></ul>

@@ -57,7 +57,8 @@ export function createLiveApi(cfg) {
     async getSection(id) {
       const [s, q] = await Promise.all([
         sb.from("sections").select("id, ord, kicker, title, summary, body_html, min_seconds").eq("id", id).single(),
-        sb.from("questions").select("id, ord, prompt, options").eq("section_id", id).order("ord"),
+        // "*" so the optional picture columns (image, image_alt) come along when the database has them.
+        sb.from("questions").select("*").eq("section_id", id).order("ord"),
       ]);
       if (s.error) fail(s.error);
       if (q.error) fail(q.error);

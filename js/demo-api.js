@@ -31,7 +31,7 @@ export async function createDemoApi({ fast = false } = {}) {
   try {
     code = (await import("../private/content.mjs")).sections;
     onboarding = await import("../private/onboarding.mjs");
-    roleSections = (await import("../private/apprentice.mjs")).apprenticeSections;
+    roleSections = (await import("../private/roles.mjs")).roleSections;
   } catch {
     err("The demo needs the private/ folder, which only exists on the computer where the portal was built.");
   }
@@ -40,7 +40,7 @@ export async function createDemoApi({ fast = false } = {}) {
     .map((s, i) => ({
       id: s.id, ord: i + 1, track: s.track, roles: s.roles || null, kicker: s.kicker, title: s.title, summary: s.summary,
       body_html: s.body.trim(), min_seconds: fast ? 3 : s.min_seconds ?? minSeconds(s.body),
-      questions: (s.questions || []).map((q, j) => ({ id: `${s.id}:${j + 1}`, ord: j + 1, prompt: q.prompt, options: q.options, correct: q.correct, explanation: q.explanation })),
+      questions: (s.questions || []).map((q, j) => ({ id: `${s.id}:${j + 1}`, ord: j + 1, prompt: q.prompt, image: q.image || null, image_alt: q.image_alt || null, options: q.options, correct: q.correct, explanation: q.explanation })),
     }));
   const checklist = onboarding.checklist.map((c, i) => ({ ...c, ord: i + 1, roles: c.roles || null }));
   const documents = onboarding.documents.map((d, i) => ({ ...d, ord: i + 1, employment_types: d.employment_types || null }));
@@ -177,7 +177,7 @@ export async function createDemoApi({ fast = false } = {}) {
       if (!s || !applies(me(), id)) err("unknown_section");
       return {
         section: { id: s.id, ord: s.ord, track: s.track, kicker: s.kicker, title: s.title, summary: s.summary, body_html: s.body_html, min_seconds: s.min_seconds },
-        questions: s.questions.map(({ id: qid, ord, prompt, options }) => ({ id: qid, ord, prompt, options })),
+        questions: s.questions.map(({ id: qid, ord, prompt, image, image_alt, options }) => ({ id: qid, ord, prompt, image, image_alt, options })),
       };
     },
     async startSection(id) {

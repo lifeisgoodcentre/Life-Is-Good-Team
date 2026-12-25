@@ -262,6 +262,8 @@ figure.poster img { width: 100%; border-radius: 12px; border: 1px solid var(--li
 .quiz .intro { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 fieldset.q { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 0 0 12px; }
 fieldset.q legend { font-weight: 700; padding: 0 6px; line-height: 1.4; }
+.q-img { margin: 4px 0 6px; }
+.q-img img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
 .opt { display: flex; gap: 10px; align-items: flex-start; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); margin-top: 8px; cursor: pointer; background: #fff; }
 .opt:hover { border-color: #b9bdc3; }
 .opt input { margin-top: 4px; accent-color: var(--graphite); width: 18px; height: 18px; flex: none; }

@@ -66,8 +66,13 @@ create table if not exists public.questions (
   ord        int  not null,
   prompt     text not null,
   options    jsonb not null,
+  image      text,          -- optional picture shown with the question, e.g. assets/quiz/uniform-outfits.jpg
+  image_alt  text,          -- what the picture shows, for screen readers
   unique (section_id, ord)
 );
+-- Older installs: add the picture columns if they are missing.
+alter table public.questions add column if not exists image     text;
+alter table public.questions add column if not exists image_alt text;
 
 -- Correct answers live in a schema the public API cannot reach.
 create table if not exists private.question_keys (
