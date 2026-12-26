@@ -193,7 +193,9 @@ ul.checks li { position: relative; padding-left: 30px; }
 ul.checks li::before { content: ""; position: absolute; left: 2px; top: 6px; width: 16px; height: 16px; background: var(--graphite); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
 ul.checks li::after { content: ""; position: absolute; left: 7px; top: 9px; width: 4px; height: 7px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .callout { border-left: 3px solid var(--graphite); background: var(--mist); border-radius: 0 12px 12px 0; padding: 14px 16px; margin: 18px 0; }
-.callout.gold { border-left-color: var(--steel); background: var(--hex-dark) center/52px 90px, var(--silver-light); }
+/* The hexagon pattern sits on its own layer: a phone browser's forced dark mode leaves boxes that carry a background image untouched, which left this one white on a dark page. */
+.callout.gold { border-left-color: var(--steel); background: var(--silver-light); position: relative; isolation: isolate; }
+.callout.gold::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--hex-dark) center/52px 90px; pointer-events: none; }
 .callout.red { border-left-color: var(--bad); background: var(--bad-soft); }
 .callout-title { display: block; font-size: 11px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 4px; }
 .callout ul { margin: 8px 0 0; }
