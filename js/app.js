@@ -391,7 +391,7 @@ function viewProfileForm() {
 
 function viewPending() {
   shell(`
-    <section class="hero center stack" style="background-image:url(assets/photo-chair.jpg)">
+    <section class="hero center stack" style="background-image:url(assets/photo-salon-chair.jpg)">
       <span class="eyebrow paren">Welcome to the team</span>
       <h1>Thanks, ${esc(state.profile.full_name.split(" ")[0])}</h1>
       <p class="tagline">Great cuts bring people in. The team brings them back.</p>
@@ -488,7 +488,7 @@ function viewHome() {
   const cl = state.checklist || [];
 
   shell(`
-    <section class="hero" style="background-image:url(assets/photo-reception.jpg)">
+    <section class="hero" style="background-image:url(assets/photo-salon-wide.jpg)">
       <div class="hello">
         <div class="ring" style="--p:${pct}"><div>${pct}%</div></div>
         <div>
@@ -992,7 +992,7 @@ async function viewAdminUser(uid) {
 
   shell(`
     <a class="back" href="#/admin">← Team onboarding</a>
-    <section class="hero" style="background-image:url(assets/photo-chair.jpg)">
+    <section class="hero" style="background-image:url(assets/photo-salon-chair.jpg)">
       <div class="hello">
         <div class="ring" style="--p:${prog.pct}"><div>${prog.pct}%</div></div>
         <div>
