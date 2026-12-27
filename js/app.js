@@ -492,7 +492,7 @@ function viewHome() {
       <div class="hello">
         <div class="ring" style="--p:${pct}"><div>${pct}%</div></div>
         <div>
-          <span class="eyebrow paren">Welcome, ${first}</span>
+          <span class="eyebrow">Welcome, ${first}</span>
           <h1>Your onboarding</h1>
           <p class="tagline">${tagline}</p>
           <p>${headline}</p>
