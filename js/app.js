@@ -168,7 +168,7 @@ function shell(inner, { wide = false } = {}) {
   app.innerHTML = `
     ${DEMO ? `<div class="demo-banner">Demo mode — nothing is saved online. <button data-reset-demo>Reset demo</button></div>` : ""}
     <header class="topbar">
-      <a class="brand" href="#" aria-label="Life's Good Barber Centre — home"><img src="assets/logo-word-light.png" alt="Life's Good Barber Centre"></a>
+      <a class="brand" href="#" aria-label="Life's Good Onboarding — home"><img src="assets/logo-word-onboarding.png" alt="Life's Good Onboarding"></a>
       <nav class="menu">
         ${p ? `<span class="who">${esc(p.full_name)}</span>` : ""}
         <div class="dd">
@@ -239,8 +239,8 @@ function viewAuth(tab = "signin") {
       </div>
       <div class="auth-side">${themeSwitch("floating")}<div class="auth-inner">
         <div class="auth-brand">
-          <img src="assets/logo-mark-light.png" alt="Life's Good Barber Centre">
-          <p>Team Portal · Onboarding</p>
+          <img src="assets/logo-mark-onboarding.png" alt="Life's Good Onboarding">
+          <p>Team Portal</p>
         </div>
         <div class="flip"><div class="flip-inner">${authFace(false)}${authFace(true)}</div></div>
       </div></div>
