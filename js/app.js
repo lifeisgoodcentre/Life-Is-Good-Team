@@ -74,6 +74,25 @@ document.addEventListener("click", (e) => {
   try { localStorage.setItem("lg-theme", dark ? "dark" : "light"); } catch {}
   document.querySelectorAll("[data-theme-switch]").forEach((b) => b.setAttribute("aria-checked", String(dark)));
 });
+// Top-bar menu: one button that opens the list (Team, Dark mode, Sign out). Closes on a click outside, on Escape, and whenever the page is redrawn.
+const setMenu = (open) => {
+  const list = document.getElementById("main-menu"), btn = document.querySelector("[data-menu-btn]");
+  if (!list || !btn) return;
+  list.hidden = !open;
+  btn.setAttribute("aria-expanded", String(open));
+};
+document.addEventListener("click", (e) => {
+  const list = document.getElementById("main-menu");
+  if (!list) return;
+  if (e.target.closest?.("[data-menu-btn]")) return setMenu(list.hidden);
+  if (!e.target.closest?.("#main-menu") || e.target.closest?.("#main-menu a")) setMenu(false);
+});
+document.addEventListener("keydown", (e) => {
+  const list = document.getElementById("main-menu");
+  if (e.key !== "Escape" || !list || list.hidden) return;
+  setMenu(false);
+  document.querySelector("[data-menu-btn]")?.focus();
+});
 const loading = () => { app.innerHTML = `<div class="loading"><div class="spinner"></div>Loading…</div>`; };
 
 // ---------------------------------------------------------------------
@@ -152,9 +171,16 @@ function shell(inner, { wide = false } = {}) {
       <a class="brand" href="#" aria-label="Life's Good Barber Centre — home"><img src="assets/logo-word-light.png" alt="Life's Good Barber Centre"></a>
       <nav class="menu">
         ${p ? `<span class="who">${esc(p.full_name)}</span>` : ""}
-        ${p?.is_admin ? `<a href="#/admin">Team</a>` : ""}
-        ${themeSwitch()}
-        <button data-signout>Sign out</button>
+        <div class="dd">
+          <button type="button" class="dd-btn" aria-haspopup="true" aria-expanded="false" aria-controls="main-menu" aria-label="Menu" title="Menu" data-menu-btn>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <div class="dd-list" id="main-menu" hidden>
+            ${p?.is_admin ? `<a href="#/admin">Team</a>` : ""}
+            <button type="button" role="switch" aria-checked="${isDark()}" data-theme-switch><span>Dark mode</span><span class="theme-switch"><i></i></span></button>
+            <button type="button" data-signout>Sign out</button>
+          </div>
+        </div>
       </nav>
     </header>
     <main class="wrap ${wide ? "wide" : ""}">${inner}
