@@ -63,6 +63,17 @@ function toast(msg, bad = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.remove(), 3800);
 }
+// Dark-mode switch. One click handler for every switch on the page; the choice is kept on this device.
+const isDark = () => document.documentElement.getAttribute("data-theme") === "dark";
+const themeSwitch = (cls = "") => `<button type="button" class="theme-switch ${cls}" role="switch" aria-checked="${isDark()}" aria-label="Dark mode" title="Dark mode" data-theme-switch><i></i></button>`;
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest?.("[data-theme-switch]");
+  if (!btn) return;
+  const dark = !isDark();
+  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  try { localStorage.setItem("lg-theme", dark ? "dark" : "light"); } catch {}
+  document.querySelectorAll("[data-theme-switch]").forEach((b) => b.setAttribute("aria-checked", String(dark)));
+});
 const loading = () => { app.innerHTML = `<div class="loading"><div class="spinner"></div>Loading…</div>`; };
 
 // ---------------------------------------------------------------------
@@ -142,6 +153,7 @@ function shell(inner, { wide = false } = {}) {
       <nav class="menu">
         ${p ? `<span class="who">${esc(p.full_name)}</span>` : ""}
         ${p?.is_admin ? `<a href="#/admin">Team</a>` : ""}
+        ${themeSwitch()}
         <button data-signout>Sign out</button>
       </nav>
     </header>
@@ -199,7 +211,7 @@ function viewAuth(tab = "signin") {
       <div class="auth-photo" style="background-image:url(assets/photo-ceiling.jpg)">
         <div class="quote"><p>“Behind every clean cut is a team that cares.”</p><span>Every client · Every day</span></div>
       </div>
-      <div class="auth-side"><div class="auth-inner">
+      <div class="auth-side">${themeSwitch("floating")}<div class="auth-inner">
         <div class="auth-brand">
           <img src="assets/logo-mark-light.png" alt="Life's Good Barber Centre">
           <p>Team Portal · Onboarding</p>
