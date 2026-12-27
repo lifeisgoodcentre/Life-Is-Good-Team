@@ -87,5 +87,11 @@ export function createLiveApi(cfg) {
                                    p_tee_size: teeSize || null, p_tee_received: !!teeReceived }),
     adminConfirmChecklist: (uid, item, confirmed) =>
       rpc("admin_confirm_checklist", { p_user: uid, p_item: item, p_confirmed: confirmed }),
+    adminSetFirstDay: (uid, date, time, contact, note) =>
+      rpc("admin_set_first_day", { p_user: uid, p_start_date: date || null, p_start_time: time || null,
+                                   p_contact: contact || null, p_note: note || null }),
+    adminSaveCheckin: (uid, milestone, done, ratings, notes) =>
+      rpc("admin_save_checkin", { p_user: uid, p_milestone: milestone, p_done: !!done,
+                                  p_ratings: ratings || {}, p_notes: notes || null }),
   };
 }

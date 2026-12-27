@@ -37,6 +37,12 @@ create table if not exists public.profiles (
 alter table public.profiles add column if not exists employment_type text check (employment_type in ('Full-time','Part-time','Casual','Fixed-term'));
 alter table public.profiles add column if not exists tee_size text check (tee_size in ('XS','S','M','L','XL','2XL','3XL'));
 alter table public.profiles add column if not exists tee_received_at timestamptz;
+-- First day, set by a manager: shown to the person before they start, and the
+-- 30 / 60 / 90-day check-ins are counted from it.
+alter table public.profiles add column if not exists start_date date;
+alter table public.profiles add column if not exists start_time text check (start_time is null or length(start_time) <= 20);
+alter table public.profiles add column if not exists first_day_contact text check (first_day_contact is null or length(first_day_contact) <= 60);
+alter table public.profiles add column if not exists first_day_note text check (first_day_note is null or length(first_day_note) <= 400);
 -- Roles (Nov 2026): Barber -> Hairstylist, Shop Manager -> Manager, plus Admin.
 alter table public.profiles drop constraint if exists profiles_role_check;
 update public.profiles set role = 'Hairstylist' where role = 'Barber';
@@ -150,6 +156,29 @@ create table if not exists public.document_receipts (
   primary key (user_id, doc_id)
 );
 
+-- 30 / 60 / 90-day check-ins, recorded by a manager. The person only sees
+-- the dates and whether each one is done; ratings and notes are for managers.
+create table if not exists public.checkins (
+  user_id    uuid not null references public.profiles (id) on delete cascade,
+  milestone  int  not null check (milestone in (30, 60, 90)),
+  done_at    timestamptz,
+  done_by    uuid references public.profiles (id) on delete set null,
+  ratings    jsonb not null default '{}'::jsonb,
+  notes      text check (notes is null or length(notes) <= 2000),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, milestone)
+);
+
+-- "Meet the team": the people a new starter will work with.
+create table if not exists public.team_members (
+  id       text primary key,
+  ord      int  not null,
+  name     text not null,
+  role     text not null,
+  blurb    text,
+  location text
+);
+
 -- ---------------------------------------------------------------------
 --  Helpers
 -- ---------------------------------------------------------------------
@@ -252,6 +281,8 @@ alter table public.checklist_items    enable row level security;
 alter table public.checklist_progress enable row level security;
 alter table public.documents          enable row level security;
 alter table public.document_receipts  enable row level security;
+alter table public.checkins           enable row level security;
+alter table public.team_members       enable row level security;
 -- private schema is not exposed by the API; RLS with no policies is an extra lock (definer functions bypass it as owner)
 alter table private.question_keys     enable row level security;
 
@@ -266,6 +297,8 @@ drop policy if exists checklist_read  on public.checklist_items;
 drop policy if exists checkprog_read  on public.checklist_progress;
 drop policy if exists documents_read  on public.documents;
 drop policy if exists receipts_read   on public.document_receipts;
+drop policy if exists checkins_read   on public.checkins;
+drop policy if exists team_read       on public.team_members;
 
 create policy settings_read  on public.settings           for select to authenticated using (true);
 create policy profiles_read  on public.profiles           for select to authenticated using (id = auth.uid() or public.is_admin());
@@ -278,6 +311,8 @@ create policy checklist_read on public.checklist_items    for select to authenti
 create policy checkprog_read on public.checklist_progress for select to authenticated using (user_id = auth.uid() or public.is_admin());
 create policy documents_read on public.documents          for select to authenticated using (public.is_active());
 create policy receipts_read  on public.document_receipts  for select to authenticated using (user_id = auth.uid() or public.is_admin());
+create policy checkins_read  on public.checkins           for select to authenticated using (public.is_admin());
+create policy team_read      on public.team_members       for select to authenticated using (public.is_active());
 
 -- ---------------------------------------------------------------------
 --  Staff functions
@@ -320,7 +355,7 @@ declare
   v_uid uuid := auth.uid();
   v_ver text := current_version();
   p     profiles;
-  v_sections jsonb; v_checklist jsonb; v_docs jsonb; v_ack jsonb;
+  v_sections jsonb; v_checklist jsonb; v_docs jsonb; v_ack jsonb; v_checkins jsonb; v_team jsonb;
 begin
   if v_uid is null then raise exception 'not_signed_in'; end if;
   select * into p from profiles where id = v_uid;
@@ -358,8 +393,18 @@ begin
   select to_jsonb(a) - 'signature' into v_ack
   from acknowledgements a where a.user_id = v_uid and a.code_version = v_ver;
 
+  -- Check-ins: only which ones are done and when (never the manager's notes).
+  select coalesce(jsonb_agg(jsonb_build_object('milestone', c.milestone, 'done_at', c.done_at) order by c.milestone), '[]'::jsonb)
+    into v_checkins
+  from checkins c where c.user_id = v_uid and c.done_at is not null;
+
+  select coalesce(jsonb_agg(jsonb_build_object('name', t.name, 'role', t.role, 'blurb', t.blurb, 'location', t.location) order by t.ord), '[]'::jsonb)
+    into v_team
+  from team_members t;
+
   return jsonb_build_object('profile', to_jsonb(p), 'version', v_ver, 'sections', v_sections,
-                            'checklist', v_checklist, 'documents', v_docs, 'ack', v_ack);
+                            'checklist', v_checklist, 'documents', v_docs, 'ack', v_ack,
+                            'checkins', v_checkins, 'team', v_team);
 end $$;
 
 -- Opening a module starts its reading clock (server time, so it can't be faked).
@@ -551,6 +596,10 @@ begin
       'location', p.location, 'status', p.status, 'is_admin', p.is_admin,
       'employment_type', p.employment_type, 'tee_size', p.tee_size, 'tee_received_at', p.tee_received_at,
       'created_at', p.created_at,
+      'start_date', p.start_date, 'start_time', p.start_time,
+      'first_day_contact', p.first_day_contact, 'first_day_note', p.first_day_note,
+      'checkins_done', (select coalesce(jsonb_agg(c.milestone order by c.milestone), '[]'::jsonb)
+                          from checkins c where c.user_id = p.id and c.done_at is not null),
       'sort', case p.status when 'pending' then '0' when 'active' then '1' else '2' end,
       'attempts', (select coalesce(sum(attempts), 0) from progress pr where pr.user_id = p.id),
       'wrong_total', (select coalesce(sum(wrong_total), 0) from progress pr where pr.user_id = p.id),
@@ -579,7 +628,7 @@ end $$;
 
 create or replace function public.admin_user_detail(p_user uuid)
 returns jsonb language plpgsql stable security definer set search_path = public, private as $$
-declare v_ver text := current_version(); p profiles; v_s jsonb; v_c jsonb; v_d jsonb;
+declare v_ver text := current_version(); p profiles; v_s jsonb; v_c jsonb; v_d jsonb; v_k jsonb;
 begin
   if not is_admin() then raise exception 'not_admin'; end if;
   select * into p from profiles where id = p_user;
@@ -609,7 +658,13 @@ begin
   left join document_receipts r on r.doc_id = d.id and r.user_id = p_user
   where d.employment_types is null or p.employment_type = any (d.employment_types);
 
-  return jsonb_build_object('sections', v_s, 'checklist', v_c, 'documents', v_d,
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'milestone', c.milestone, 'done_at', c.done_at, 'ratings', c.ratings, 'notes', c.notes,
+           'done_by', (select full_name from profiles x where x.id = c.done_by))
+         order by c.milestone), '[]'::jsonb) into v_k
+  from checkins c where c.user_id = p_user;
+
+  return jsonb_build_object('sections', v_s, 'checklist', v_c, 'documents', v_d, 'checkins', v_k,
     'ack', (select to_jsonb(a) from acknowledgements a where a.user_id = p_user and a.code_version = v_ver));
 end $$;
 
@@ -661,6 +716,48 @@ begin
     set done_at      = case when p_confirmed then coalesce(checklist_progress.done_at, now()) else checklist_progress.done_at end,
         confirmed_at = case when p_confirmed then coalesce(checklist_progress.confirmed_at, now()) else null end,
         confirmed_by = case when p_confirmed then coalesce(checklist_progress.confirmed_by, auth.uid()) else null end;
+end $$;
+
+-- First day: date, time, who to ask for and an optional note for the person.
+create or replace function public.admin_set_first_day(
+  p_user uuid, p_start_date date, p_start_time text, p_contact text, p_note text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare r profiles;
+begin
+  if not is_admin() then raise exception 'not_admin'; end if;
+  update profiles
+     set start_date        = p_start_date,
+         start_time        = nullif(left(trim(coalesce(p_start_time, '')), 20), ''),
+         first_day_contact = nullif(left(trim(coalesce(p_contact, '')), 60), ''),
+         first_day_note    = nullif(left(trim(coalesce(p_note, '')), 400), '')
+   where id = p_user
+  returning * into r;
+  if r.id is null then raise exception 'unknown_user'; end if;
+  return to_jsonb(r);
+end $$;
+
+-- Record (or re-open) a 30 / 60 / 90-day check-in for a team member.
+create or replace function public.admin_save_checkin(
+  p_user uuid, p_milestone int, p_done boolean, p_ratings jsonb, p_notes text)
+returns void language plpgsql security definer set search_path = public as $$
+declare v_ratings jsonb := coalesce(p_ratings, '{}'::jsonb);
+begin
+  if not is_admin() then raise exception 'not_admin'; end if;
+  if p_milestone is null or p_milestone not in (30, 60, 90) then raise exception 'bad_milestone'; end if;
+  if not exists (select 1 from profiles where id = p_user) then raise exception 'unknown_user'; end if;
+  if jsonb_typeof(v_ratings) <> 'object' or length(v_ratings::text) > 2000 then raise exception 'bad_ratings'; end if;
+  insert into checkins (user_id, milestone, done_at, done_by, ratings, notes)
+  values (p_user, p_milestone,
+          case when p_done then now() end,
+          case when p_done then auth.uid() end,
+          v_ratings,
+          nullif(left(trim(coalesce(p_notes, '')), 2000), ''))
+  on conflict (user_id, milestone) do update
+    set done_at    = case when p_done then coalesce(checkins.done_at, now()) else null end,
+        done_by    = case when p_done then coalesce(checkins.done_by, auth.uid()) else null end,
+        ratings    = excluded.ratings,
+        notes      = excluded.notes,
+        updated_at = now();
 end $$;
 
 -- Publishing a new Code version means everyone completes the Code modules and signs again.

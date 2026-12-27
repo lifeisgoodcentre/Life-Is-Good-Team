@@ -3,10 +3,13 @@
 // Content comes from private/*.mjs, which only exists on your computer
 // (it is not published to GitHub), so the demo only works locally.
 
-const KEY = "lig-portal-demo-v2";
+const KEY = "lig-portal-demo-v3";
 const err = (m) => { throw new Error(m); };
 const now = () => new Date().toISOString();
 const ago = (mins) => new Date(Date.now() - mins * 60000).toISOString();
+// A calendar date n days from today (negative = in the past), as the database returns it: "2027-01-04".
+const dayFromNow = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const NO_FIRST_DAY = { start_date: null, start_time: null, first_day_contact: null, first_day_note: null };
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
 const TRACKS = ["safety", "code", "role"];
 const minSeconds = (html) => {
@@ -44,11 +47,12 @@ export async function createDemoApi({ fast = false } = {}) {
     }));
   const checklist = onboarding.checklist.map((c, i) => ({ ...c, ord: i + 1, roles: c.roles || null }));
   const documents = onboarding.documents.map((d, i) => ({ ...d, ord: i + 1, employment_types: d.employment_types || null }));
+  const team = (onboarding.team || []).map((t) => ({ name: t.name, role: t.role, blurb: t.blurb || null, location: t.location || null }));
   const allQuestions = sections.flatMap((s) => s.questions);
 
   let db; // loaded below, once the helpers it needs are defined
   function load() {
-    try { const d = JSON.parse(localStorage.getItem(KEY)); if (d?.version) return d; } catch {}
+    try { const d = JSON.parse(localStorage.getItem(KEY)); if (d?.version) { d.checkins ||= {}; return d; } } catch {}
     return seed();
   }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} }
@@ -60,7 +64,7 @@ export async function createDemoApi({ fast = false } = {}) {
   db = load();
 
   function seed() {
-    const d = { version: "1.0", auth: {}, profiles: {}, progress: {}, acks: {}, attempts: [], checklist: {}, receipts: {}, session: null };
+    const d = { version: "1.0", auth: {}, profiles: {}, progress: {}, acks: {}, attempts: [], checklist: {}, receipts: {}, checkins: {}, session: null };
     const team = [
       ["Marco Silva", "Hairstylist", "Coorparoo", "active", "Full-time", "L", true, 99, 12, 4300],
       ["Aisha Rahman", "Shift Leader", "Cannon Hill", "active", "Full-time", "M", true, 99, 99, 2900],
@@ -69,11 +73,22 @@ export async function createDemoApi({ fast = false } = {}) {
       ["Diego Ramos", "Hairstylist", "Coorparoo", "active", "Casual", "XL", false, 0, 0, 0],
       ["Liam O'Connor", "Hairstylist", "Cannon Hill", "pending", "Full-time", "L", false, 0, 0, 0],
     ];
+    const firstDays = {
+      "Aisha Rahman": [-200, "8:45 am", null, null, [30, 60, 90]],
+      "Jess Nguyen": [-35, "8:45 am", "Aisha", null, []],
+      "Tom Becker": [-70, "9:00 am", "Marco", null, [30]],
+      "Diego Ramos": [5, "8:45 am", "Aisha (Shift Leader)", "Park behind the shop. Bring your own clippers and combs if you have them.", []],
+    };
     team.forEach(([name, role, loc, status, type, tee, teeGot, done, checks, minsAgo], n) => {
       const id = uid();
       d.auth[id] = { email: name.toLowerCase().replace(/[^a-z]+/g, ".") + "@example.com", password: "demo-password" };
       d.profiles[id] = { id, email: d.auth[id].email, full_name: name, role, location: loc, status, is_admin: false,
-                         employment_type: type, tee_size: tee, tee_received_at: teeGot ? ago(minsAgo + 100) : null, created_at: ago(minsAgo + 9000) };
+                         employment_type: type, tee_size: tee, tee_received_at: teeGot ? ago(minsAgo + 100) : null, created_at: ago(minsAgo + 9000), ...NO_FIRST_DAY };
+      const fd = firstDays[name];
+      if (fd) {
+        Object.assign(d.profiles[id], { start_date: dayFromNow(fd[0]), start_time: fd[1], first_day_contact: fd[2], first_day_note: fd[3] });
+        fd[4].forEach((m) => (d.checkins[`${id}|${m}`] = { done_at: ago((-fd[0] - m) * 1440 + 300), done_by: null, ratings: { punctual: "ok", presentation: "ok", clients: "ok", clean: m === 30 ? "work" : "ok", team: "ok", focus: "ok" }, notes: m === 30 ? "Station reset is slow between clients. Agreed to shadow Marco on resets for a week." : null }));
+      }
       const mine = forRole(sections, role);
       mine.filter((s) => s.track === "code").slice(0, done).concat(done > 0 ? mine.filter((s) => s.track === "safety") : []).forEach((s, i) => {
         d.progress[`${id}|${s.id}|${s.track === "code" ? "1.0" : "base"}`] = { started_at: ago(minsAgo + 60 - i * 3), completed_at: ago(minsAgo + 55 - i * 3), attempts: 1 + ((i + n) % 3 === 0 ? 1 : 0), wrong_total: (i + n) % 3 === 0 ? 1 : 0 };
@@ -145,7 +160,7 @@ export async function createDemoApi({ fast = false } = {}) {
       const fields = { full_name: name, role, location, employment_type: employmentType || null, tee_size: teeSize || null };
       db.profiles[me()] = existing
         ? { ...existing, ...fields }
-        : { id: me(), email: db.auth[me()].email, ...fields, status: first ? "active" : "pending", is_admin: first, tee_received_at: null, created_at: now() };
+        : { id: me(), email: db.auth[me()].email, ...fields, status: first ? "active" : "pending", is_admin: first, tee_received_at: null, created_at: now(), ...NO_FIRST_DAY };
       save();
       return db.profiles[me()];
     },
@@ -168,6 +183,8 @@ export async function createDemoApi({ fast = false } = {}) {
         }),
         documents: forType(documents, p.employment_type).map((d) => ({ id: d.id, title: d.title, description: d.description, url: d.url, received_at: db.receipts[`${me()}|${d.id}`] || null })),
         ack: ackPublic(db.acks[`${me()}|${db.version}`]),
+        checkins: [30, 60, 90].filter((m) => db.checkins[`${me()}|${m}`]?.done_at).map((m) => ({ milestone: m, done_at: db.checkins[`${me()}|${m}`].done_at })),
+        team,
       };
     },
 
@@ -253,7 +270,8 @@ export async function createDemoApi({ fast = false } = {}) {
         const prs = Object.entries(db.progress).filter(([k]) => k.startsWith(p.id + "|")).map(([, v]) => v);
         const times = prs.flatMap((x) => [x.started_at, x.completed_at]).filter(Boolean).sort();
         return { ...p, attempts: prs.reduce((n, x) => n + x.attempts, 0), wrong_total: prs.reduce((n, x) => n + x.wrong_total, 0),
-                 last_activity: times.at(-1) || null, ...summary(p.id) };
+                 last_activity: times.at(-1) || null, ...NO_FIRST_DAY, ...p,
+                 checkins_done: [30, 60, 90].filter((m) => db.checkins[`${p.id}|${m}`]?.done_at), ...summary(p.id) };
       }).sort((a, b) => ({ pending: 0, active: 1, inactive: 2 }[a.status] - { pending: 0, active: 1, inactive: 2 }[b.status]) || a.full_name.localeCompare(b.full_name));
       const counts = {};
       db.attempts.filter((a) => a.ver === db.version || a.ver === "base").forEach((a) => a.wrong.forEach((q) => (counts[q] = (counts[q] || 0) + 1)));
@@ -278,6 +296,11 @@ export async function createDemoApi({ fast = false } = {}) {
                    confirmed_by: cp.confirmed_by ? profile(cp.confirmed_by)?.full_name : cp.confirmed_at ? "Shop Manager" : null };
         }),
         documents: forType(documents, p.employment_type).map((d) => ({ id: d.id, title: d.title, received_at: db.receipts[`${id}|${d.id}`] || null })),
+        checkins: [30, 60, 90].filter((m) => db.checkins[`${id}|${m}`]).map((m) => {
+          const c = db.checkins[`${id}|${m}`];
+          return { milestone: m, done_at: c.done_at || null, ratings: c.ratings || {}, notes: c.notes || null,
+                   done_by: c.done_by ? profile(c.done_by)?.full_name : c.done_at ? "Shop Manager" : null };
+        }),
         ack: db.acks[`${id}|${db.version}`] || null,
       };
     },
@@ -305,6 +328,23 @@ export async function createDemoApi({ fast = false } = {}) {
       if (confirmed) { cp.done_at ||= now(); cp.confirmed_at ||= now(); cp.confirmed_by ||= me(); }
       else { cp.confirmed_at = null; cp.confirmed_by = null; }
       db.checklist[k] = cp; save();
+    },
+    async adminSetFirstDay(id, date, time, contact, note) {
+      if (!isAdmin()) err("not_admin");
+      const p = db.profiles[id] || err("unknown_user");
+      const clean = (v, n) => (String(v || "").trim().slice(0, n) || null);
+      Object.assign(p, { start_date: date || null, start_time: clean(time, 20), first_day_contact: clean(contact, 60), first_day_note: clean(note, 400) });
+      save(); return p;
+    },
+    async adminSaveCheckin(id, milestone, done, ratings, notes) {
+      if (!isAdmin()) err("not_admin");
+      if (![30, 60, 90].includes(Number(milestone))) err("bad_milestone");
+      if (!db.profiles[id]) err("unknown_user");
+      const k = `${id}|${milestone}`;
+      const c = db.checkins[k] || {};
+      db.checkins[k] = { done_at: done ? c.done_at || now() : null, done_by: done ? c.done_by || me() : null,
+                         ratings: ratings || {}, notes: String(notes || "").trim().slice(0, 2000) || null };
+      save();
     },
     async adminBumpVersion(v) {
       if (!isAdmin()) err("not_admin");

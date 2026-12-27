@@ -16,6 +16,32 @@ const TRACK_INFO = {
   code: { label: "Staff Code of Conduct", short: "Code", kicker: "Step 3", blurb: "Our standards, how we communicate and how we solve problems." },
   role: { label: "Your role", short: "Role", kicker: "Step 4", blurb: "Training specific to your role." },
 };
+// Where each shop is, for the "Your first day" card.
+const SHOPS = {
+  "Cannon Hill": "Life Is Good Barber Studio, 3 Pickwick Street, Cannon Hill",
+  "Coorparoo": "Life Is Good Barber Centre, 22–24 Harries Road, Coorparoo",
+};
+// 30 / 60 / 90-day check-ins: what a manager goes through with the person.
+// The first five points are the same every time; each check-in adds one of its own ("focus").
+const MILESTONES = [30, 60, 90];
+const CHECKIN_CORE = [
+  ["punctual", "Punctuality & attendance", "On time and ready to start; absences communicated the right way."],
+  ["presentation", "Uniform & presentation", ""],
+  ["clients", "Client care", "The welcome, the consultation and the goodbye."],
+  ["clean", "Cleanliness & station standards", ""],
+  ["team", "Teamwork & communication", "Raises things early, with the right person."],
+];
+const CHECKINS = {
+  30: { title: "30-day check-in", theme: "Settling in",
+        focus: ["Knows the routines and who to go to", "Opening, closing, cleaning and bookings."],
+        ask: ["Is the job what you expected?", "Do you know who to go to when you're unsure?", "What was missing in your first weeks?"] },
+  60: { title: "60-day check-in", theme: "Working independently",
+        focus: ["Handles everyday tasks without shadowing", "Needs less checking, and asks before guessing."],
+        ask: ["What do you feel confident doing on your own now?", "Where do you still want someone beside you?", "Is anything getting in the way of doing your job well?"] },
+  90: { title: "90-day check-in", theme: "Fully on board",
+        focus: ["Meets the standard consistently, unprompted", "Goals agreed for the next three months."],
+        ask: ["What are you most proud of from your first three months?", "What do you want to learn or improve next?", "What would make this a better place to work?"] },
+};
 const ACK_TEXT = [
   "I acknowledge that I have read, understood and agree to uphold the standards, communication protocol and expectations outlined in the Life Is Good Staff Code of Conduct & Communication Protocol, including the Compulsory Uniform Policy in Appendix A.",
   "I understand that this Code exists to create clarity, protect our culture and support the wellbeing of every client and team member. I understand that I am expected to raise concerns honestly and transparently, and that breaches of this Code may result in disciplinary action, up to and including termination of employment.",
@@ -33,6 +59,9 @@ const FRIENDLY = {
   invalid_signature: "Please draw your signature again.",
   name_required: "Please enter your full name.",
   not_admin: "Only managers can do that.",
+  unknown_user: "That team member doesn't exist.",
+  bad_milestone: "That check-in doesn't exist.",
+  bad_ratings: "The check-in couldn't be saved. Reload the page and try again.",
   cannot_change_self: "You can't change your own access.",
   bad_version: "Enter a new version number (different from the current one).",
   "Invalid login credentials": "Email or password is incorrect.",
@@ -51,6 +80,23 @@ const app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "");
 const fmtDateTime = (d) => (d ? new Date(d).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "");
+// Calendar dates ("2027-01-04") are read as local days, so they never slip a day with the time zone.
+const dayOf = (s) => { const [y, m, d] = String(s).slice(0, 10).split("-").map(Number); return new Date(y, m - 1, d); };
+const today = () => { const t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate()); };
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const daysBetween = (a, b) => Math.round((b - a) / 86400000);
+const fmtLongDay = (d) => d.toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long" });
+// The three check-ins for someone whose first day is startDate. `done` lists the ones already held,
+// either as numbers (30) or as { milestone, done_at }. Empty when no first day is set.
+function checkinPlan(startDate, done = []) {
+  if (!startDate) return [];
+  const start = dayOf(startDate), now = today();
+  return MILESTONES.map((m) => {
+    const d = done.find((x) => (x?.milestone ?? x) === m);
+    const due = addDays(start, m);
+    return { milestone: m, due, done_at: d?.done_at || null, state: d != null ? "done" : now >= due ? "due" : "upcoming" };
+  });
+}
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, "0")}`;
 const go = (hash) => { if (location.hash === "#" + hash || (!hash && !location.hash)) route(); else location.hash = hash; };
 let toastTimer;
@@ -396,6 +442,7 @@ function viewPending() {
       <h1>Thanks, ${esc(state.profile.full_name.split(" ")[0])}</h1>
       <p class="tagline">Great cuts bring people in. The team brings them back.</p>
       <p>Your account is <b>waiting for approval</b> by the Shop Manager.</p>
+      ${state.profile.start_date ? `<p>Your first day: <b>${fmtLongDay(dayOf(state.profile.start_date))}${state.profile.start_time ? ", " + esc(state.profile.start_time) : ""}</b></p>` : ""}
       <p class="small">Once approved, your onboarding opens: your employment documents, a short safety induction, the Code of Conduct (with a few quick questions after each module and your signature at the end), and your first-week checklist.</p>
       <div class="cta" style="justify-content:center"><button class="btn gold" data-check>Check again</button></div>
     </section>`);
@@ -487,6 +534,61 @@ function viewHome() {
   const opened = JSON.parse(sessionStorage.getItem("lig-opened-docs") || "[]");
   const cl = state.checklist || [];
 
+  // "Your first day": shown until the day arrives. Without a date yet, only to accounts under two weeks old.
+  // ("start_date" is missing from the profile on a database that hasn't been updated, and then nothing shows.)
+  const start = p.start_date ? dayOf(p.start_date) : null;
+  const daysToStart = start ? daysBetween(today(), start) : null;
+  const isNew = daysBetween(new Date(p.created_at), new Date()) <= 14;
+  const showFirstDay = "start_date" in p && (start ? daysToStart >= 0 : isNew && pct < 100);
+  const countdown = !start ? "" : daysToStart === 0 ? "Today" : daysToStart === 1 ? "Tomorrow" : `In ${daysToStart} days`;
+  const fact = (k, v, note = "") => `<div><dt>${k}</dt><dd>${v}${note ? `<small>${note}</small>` : ""}</dd></div>`;
+  const firstDayCard = showFirstDay ? `
+    <div class="card" id="firstday" style="margin-top:16px">
+      <div class="card-head"><div><span class="eyebrow paren">Before you start</span><h2>Your first day</h2></div>${countdown ? `<span class="chip go">${countdown}</span>` : ""}</div>
+      <p class="muted small intro-line">Welcome to Life's Good. We're glad you're joining us. Here's what you need for day one.</p>
+      <dl class="facts">
+        ${start
+          ? fact("When", `${fmtLongDay(start)}${p.start_time ? ", " + esc(p.start_time) : ""}`, "Arrive 10–15 minutes before, in full uniform.")
+          : fact("When", "Your Shop Manager will confirm your first day and time.")}
+        ${fact("Where", esc(SHOPS[p.location] || p.location))}
+        ${p.first_day_contact ? fact("Ask for", esc(p.first_day_contact)) : ""}
+        ${fact("Wear", "Black jeans or black pants and clean closed-toe shoes. Until you get your official tee, a plain white, grey or black tee.", "No shorts, no hats, no sportswear.")}
+        ${fact("Before you arrive", "Read your documents and do the safety induction below (Steps 1 and 2).")}
+        ${fact("On the day", "A tour of the shop and its safety equipment, meeting the team, and getting set up on the booking system.", "It's all on your first-week checklist further down.")}
+        ${p.first_day_note ? fact("From your manager", esc(p.first_day_note)) : ""}
+      </dl>
+    </div>` : "";
+
+  // 30 / 60 / 90-day check-ins: the person sees the dates and which ones are done, nothing else.
+  const plan = checkinPlan(p.start_date, state.checkins || []);
+  const heldN = plan.filter((c) => c.state === "done").length;
+  const showCheckins = plan.length > 0 && !(heldN === 3 && daysToStart < -150);
+  const checkinsCard = showCheckins ? `
+    <div class="card" id="checkins">
+      <div class="card-head"><div><span class="eyebrow paren">First 90 days</span><h2>Your check-ins</h2></div><span class="chip ${heldN === 3 ? "ok" : ""}">${heldN}/3</span></div>
+      <p class="muted small intro-line">Three short chats with your Shop Manager: what's going well, what you need, and what comes next. Nothing to prepare.</p>
+      <ul class="checklist plain">
+        ${plan.map((c) => `
+          <li class="${c.state === "done" ? "confirmed" : ""}">
+            <span><b>${CHECKINS[c.milestone].title}</b><small>${CHECKINS[c.milestone].theme} · ${c.state === "done" ? "held " + fmtDate(c.done_at) : "around " + fmtDate(c.due)}</small></span>
+            <span class="chip ${c.state === "done" ? "ok" : c.state === "due" ? "go" : ""}">${c.state === "done" ? "Done" : c.state === "due" ? "Due now" : "Coming up"}</span>
+          </li>`).join("")}
+      </ul>
+    </div>` : "";
+
+  // "Meet the team": next to the first-day card for someone about to start, at the bottom for everyone else.
+  const team = state.team || [];
+  const teamCard = team.length ? `
+    <div class="card" id="team">
+      <div class="card-head"><div><span class="eyebrow paren">Who's who</span><h2>Meet the team</h2></div></div>
+      <p class="muted small intro-line">Some of the people you'll be working with.</p>
+      <ul class="people">
+        ${team.map((m) => `
+          <li><span class="avatar" aria-hidden="true">${esc(m.name.slice(0, 1))}</span>
+            <div><b>${esc(m.name)}</b><span class="k">${esc(m.role)}${m.location ? " · " + esc(m.location) : ""}</span>${m.blurb ? `<p>${esc(m.blurb)}</p>` : ""}</div></li>`).join("")}
+      </ul>
+    </div>` : "";
+
   shell(`
     <section class="hero" style="background-image:url(assets/photo-salon-wide.jpg)">
       <div class="hello">
@@ -500,6 +602,9 @@ function viewHome() {
       </div>
       <div class="cta">${cta}</div>
     </section>
+
+    ${firstDayCard}
+    ${showFirstDay ? teamCard : ""}
 
     <div class="card" id="docs" style="margin-top:16px">
       <div class="card-head"><div><span class="eyebrow paren">Step 1</span><h2>Your documents</h2></div>${badge("docs")}</div>
@@ -538,6 +643,8 @@ function viewHome() {
       </ul>
     </div>
 
+    ${checkinsCard}
+
     <div class="card" id="uniform">
       <div class="card-head"><div><span class="eyebrow paren">Uniform</span><h2>Your official tee</h2></div>${badge("tee")}</div>
       ${p.tee_received_at
@@ -546,6 +653,8 @@ function viewHome() {
            <div class="toolbar" style="margin:0"><span class="eyebrow">Your size</span>
              <select data-tee style="max-width:110px">${TEE_SIZES.map((s) => `<option ${s === p.tee_size ? "selected" : ""}>${s}</option>`).join("")}</select></div>`}
     </div>
+
+    ${showFirstDay ? "" : teamCard}
 
     <p class="small muted center" style="margin-top:18px">${esc(p.role)} · ${esc(p.location)} · ${esc(p.employment_type || "Employment type not set")} · Code v${esc(state.version)}</p>`);
 
@@ -835,6 +944,11 @@ async function viewAdmin() {
   const pending = users.filter((u) => u.status === "pending");
   const toConfirm = active.filter((u) => u.toConfirm > 0);
   const tees = active.filter((u) => !u.tee_received_at);
+  // First day and check-ins exist only once the database has been updated ("start_date" comes with each person).
+  const hasFirstDay = users.some((u) => "start_date" in u);
+  const dueCheckins = active
+    .map((u) => ({ u, due: checkinPlan(u.start_date, u.checkins_done || []).filter((c) => c.state === "due") }))
+    .filter((x) => x.due.length);
 
   const statusOf = (u) =>
     u.status === "pending" ? `<span class="chip warn">Awaiting approval</span>`
@@ -853,6 +967,7 @@ async function viewAdmin() {
       <div class="tile"><b>${toConfirm.reduce((n, u) => n + u.toConfirm, 0)}</b><span>Checklist items to confirm</span></div>
       <div class="tile"><b>${tees.length}</b><span>Tees to hand out</span></div>
       <div class="tile"><b>${pending.length}</b><span>Awaiting approval</span></div>
+      ${hasFirstDay ? `<div class="tile"><b>${dueCheckins.reduce((n, x) => n + x.due.length, 0)}</b><span>Check-ins due</span></div>` : ""}
     </div>
 
     ${pending.length ? `
@@ -865,8 +980,15 @@ async function viewAdmin() {
           </div>`).join("")}
       </div>` : ""}
 
-    ${toConfirm.length || tees.length ? `
+    ${toConfirm.length || tees.length || dueCheckins.length ? `
       <div class="two-col" style="margin-top:0;margin-bottom:16px">
+        ${dueCheckins.length ? `
+        <div class="card">
+          <h2>Check-ins due</h2>
+          ${dueCheckins.map(({ u, due }) => `
+            <div class="pending-card"><div><b>${esc(u.full_name)}</b><div class="small muted">${due.map((c) => `${c.milestone}-day check-in, due ${fmtDate(c.due)}`).join(" · ")}</div></div>
+            <a class="btn small" href="#/admin/u/${esc(u.id)}">Open</a></div>`).join("")}
+        </div>` : ""}
         <div class="card">
           <h2>To confirm</h2>
           ${toConfirm.length ? toConfirm.map((u) => `
@@ -953,7 +1075,12 @@ async function viewAdmin() {
   app.querySelector("[data-q]").oninput = (e) => { adminFilter.q = e.target.value; paint(); };
   app.querySelectorAll("[data-approve]").forEach((b) => (b.onclick = async () => {
     b.disabled = true;
-    try { await api.adminSetStatus(b.dataset.approve, "active"); toast("Approved."); viewAdmin(); } catch (e) { toast(friendly(e), true); b.disabled = false; }
+    try {
+      await api.adminSetStatus(b.dataset.approve, "active");
+      // Straight to their page, so the first day gets set while it's fresh.
+      if (hasFirstDay) { go("/admin/u/" + b.dataset.approve); toast("Approved. Now set their first day."); }
+      else { toast("Approved."); viewAdmin(); }
+    } catch (e) { toast(friendly(e), true); b.disabled = false; }
   }));
   app.querySelectorAll("[data-reject]").forEach((b) => (b.onclick = async () => {
     if (!confirm("Decline this account? They won't be able to access the portal.")) return;
@@ -962,10 +1089,10 @@ async function viewAdmin() {
   app.querySelector("[data-csv]").onclick = () => {
     const head = ["Name", "Email", "Role", "Location", "Employment", "Status", "Onboarding %", "Documents read", "Documents total",
                   "Safety done", "Safety total", "Code done", "Code total", "Code signed at", "Checklist confirmed", "Checklist total",
-                  "Tee size", "Tee handed over", "Wrong answers", "Last activity"];
+                  "Tee size", "Tee handed over", "Wrong answers", "Last activity", "First day", "Check-ins held"];
     const lines = users.map((u) => [u.full_name, u.email, u.role, u.location, u.employment_type, u.status, u.prog.pct, u.docs_received, u.docs_total,
       u.safety_done, u.safety_total, u.code_done, u.code_total, u.signed_at || "", u.checklist_confirmed, u.checklist_total,
-      u.tee_size, u.tee_received_at || "", u.wrong_total, u.last_activity || ""]);
+      u.tee_size, u.tee_received_at || "", u.wrong_total, u.last_activity || "", u.start_date || "", (u.checkins_done || []).join(" ")]);
     const csv = [head, ...lines].map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" }));
@@ -989,6 +1116,10 @@ async function viewAdminUser(uid) {
   const prog = userProgress(u);
   const isMe = uid === state.profile.id;
   const track = (k) => detail.sections.filter((s) => s.track === k);
+  const hasFirstDay = "start_date" in u;
+  const saved = (m) => (detail.checkins || []).find((c) => c.milestone === m) || {};
+  const plan = checkinPlan(u.start_date, (detail.checkins || []).filter((c) => c.done_at));
+  const rate = (id, r) => `<span class="rate">${[["ok", "On track"], ["work", "Needs work"]].map(([v, l]) => `<label><input type="radio" name="r-${id}" value="${v}" ${r[id] === v ? "checked" : ""}><span>${l}</span></label>`).join("")}</span>`;
 
   shell(`
     <a class="back" href="#/admin">← Team onboarding</a>
@@ -998,7 +1129,7 @@ async function viewAdminUser(uid) {
         <div>
           <span class="eyebrow paren">${esc(u.role)} · ${esc(u.location)}</span>
           <h1>${esc(u.full_name)}</h1>
-          <p>${esc(u.email || "")} · joined ${fmtDate(u.created_at)}</p>
+          <p>${esc(u.email || "")} · joined ${fmtDate(u.created_at)}${u.start_date ? " · first day " + fmtDate(dayOf(u.start_date)) : ""}</p>
         </div>
       </div>
       <div class="cta">
@@ -1022,6 +1153,19 @@ async function viewAdminUser(uid) {
       <p class="small muted" style="margin:6px 0 0">Employment type decides which information statements they must receive (e.g. casuals also get the Casual Employment Information Statement).</p>
     </div>
 
+    ${hasFirstDay ? `
+    <div class="card">
+      <h2>First day</h2>
+      <form data-firstday class="row-fd">
+        <label class="field"><span>Date</span><input type="date" name="date" value="${esc(u.start_date || "")}"></label>
+        <label class="field"><span>Time</span><input type="text" name="time" maxlength="20" placeholder="e.g. 8:45 am" value="${esc(u.start_time || "")}"></label>
+        <label class="field"><span>Ask for</span><input type="text" name="contact" maxlength="60" placeholder="Who meets them at the door" value="${esc(u.first_day_contact || "")}"></label>
+        <label class="field wide"><span>Note for them (optional)</span><input type="text" name="note" maxlength="400" placeholder="Parking, what to bring…" value="${esc(u.first_day_note || "")}"></label>
+        <div><button class="btn small" type="submit">Save</button></div>
+      </form>
+      <p class="small muted" style="margin:8px 0 0">They see this on their home page until the day arrives. The 30, 60 and 90-day check-ins are counted from this date.</p>
+    </div>` : ""}
+
     <div class="card">
       <div class="card-head"><h2>Documents</h2>${frac(u.docs_received, u.docs_total)}</div>
       <table class="team"><tbody>${detail.documents.map((d) => `<tr><td>${esc(d.title)}</td><td style="text-align:right">${d.received_at ? `<span class="chip ok">Read ${fmtDate(d.received_at)}</span>` : `<span class="chip">Not yet</span>`}</td></tr>`).join("") || `<tr><td class="muted">Set the employment type to see the documents.</td></tr>`}</tbody></table>
@@ -1039,6 +1183,34 @@ async function viewAdminUser(uid) {
           </li>`).join("")}
       </ul>
     </div>
+
+    ${hasFirstDay ? `
+    <div class="card" id="checkins">
+      <div class="card-head"><h2>30 / 60 / 90-day check-ins</h2>${frac(plan.filter((c) => c.state === "done").length, 3)}</div>
+      ${!plan.length ? `<p class="muted" style="margin:0">Set the first day above to schedule the check-ins.</p>` : `
+      <p class="muted small intro-line">A short chat at each point. ${esc(u.full_name.split(" ")[0])} only sees the dates and whether each one is done. Your ratings and notes stay with managers.</p>
+      ${plan.map((c) => {
+        const info = CHECKINS[c.milestone], sv = saved(c.milestone), r = sv.ratings || {};
+        return `
+        <details class="ci" ${c.state === "due" ? "open" : ""}>
+          <summary><span><b>${info.title}</b><small>${info.theme} · ${c.state === "done" ? `held ${fmtDate(sv.done_at)}${sv.done_by ? " by " + esc(sv.done_by) : ""}` : `due ${fmtDate(c.due)}`}</small></span>
+            <span class="chip ${c.state === "done" ? "ok" : c.state === "due" ? "go" : ""}">${c.state === "done" ? "Done" : c.state === "due" ? "Due now" : "Coming up"}</span></summary>
+          <form data-checkin="${c.milestone}">
+            <p class="small ci-ask"><b>Ask them:</b> ${info.ask.map(esc).join(" · ")}</p>
+            <ul class="ci-points">
+              ${[...CHECKIN_CORE, ["focus", ...info.focus]].map(([id, label, hint]) => `
+                <li><span><b>${esc(label)}</b>${hint ? `<small>${esc(hint)}</small>` : ""}</span>${rate(id, r)}</li>`).join("")}
+            </ul>
+            <label class="field"><span>Notes (only managers see these)</span><textarea name="notes" rows="3" maxlength="2000">${esc(sv.notes || "")}</textarea></label>
+            <div class="cta-row">
+              ${c.state === "done"
+                ? `<button class="btn small" type="submit" data-done="1">Save changes</button><button class="btn ghost small" type="submit" data-done="0">Re-open</button>`
+                : `<button class="btn small" type="submit" data-done="1">Save &amp; mark as held</button><button class="btn ghost small" type="submit" data-done="0">Save notes only</button>`}
+            </div>
+          </form>
+        </details>`;
+      }).join("")}`}
+    </div>` : ""}
 
     ${["safety", "code", "role"].filter((k) => track(k).length).map((k) => `
       <div class="card">
@@ -1072,6 +1244,20 @@ async function viewAdminUser(uid) {
     try { await api.adminUpdateMember(uid, f.type.value, f.tee.value, f.received.checked); toast("Saved."); viewAdminUser(uid); }
     catch (e2) { toast(friendly(e2), true); }
   };
+  app.querySelector("[data-firstday]")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target, y = window.scrollY;
+    try { await api.adminSetFirstDay(uid, f.date.value, f.time.value, f.contact.value, f.note.value); toast("Saved."); await viewAdminUser(uid); window.scrollTo(0, y); }
+    catch (e2) { toast(friendly(e2), true); }
+  });
+  app.querySelectorAll("[data-checkin]").forEach((f) => f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const done = (e.submitter?.dataset.done ?? "1") === "1", y = window.scrollY;
+    const ratings = {};
+    [...CHECKIN_CORE.map((p) => p[0]), "focus"].forEach((id) => { const v = f.elements["r-" + id]?.value; if (v) ratings[id] = v; });
+    try { await api.adminSaveCheckin(uid, Number(f.dataset.checkin), done, ratings, f.notes.value); toast(done ? "Check-in saved." : "Saved."); await viewAdminUser(uid); window.scrollTo(0, y); }
+    catch (e2) { toast(friendly(e2), true); }
+  }));
   app.querySelectorAll("[data-confirm]").forEach((b) => (b.onclick = async () => {
     b.disabled = true;
     const y = window.scrollY;
